@@ -209,18 +209,28 @@ def render(args=None, output_dir=None):
     # limiting under repeated nearby requests) -- a couple of retries clears
     # it every time it's been hit in practice; a bare KeyError on persistent
     # failure wouldn't say why.
+    #
+    # The timeout (5 s to connect, 20 s between bytes) is there because a
+    # stalled connection with none hung a render for over five minutes. The
+    # bot's own wait gives up after 120 s, but its worker thread doesn't, so
+    # it held a render slot all that time. Three tries at most come to about
+    # 80 s, inside that 120.
     for attempt in range(3):
-        forecast = requests.get(
-            weather_url,
-            params={
-                'latitude': station_lat,
-                'longitude': station_lon,
-                'daily': 'temperature_2m_max',
-                'timezone': 'auto',
-                'start_date': target_date,
-                'end_date': target_date,
-            },
-        ).json()
+        try:
+            forecast = requests.get(
+                weather_url,
+                params={
+                    'latitude': station_lat,
+                    'longitude': station_lon,
+                    'daily': 'temperature_2m_max',
+                    'timezone': 'auto',
+                    'start_date': target_date,
+                    'end_date': target_date,
+                },
+                timeout=(5, 20),
+            ).json()
+        except (requests.Timeout, requests.ConnectionError) as e:
+            forecast = {'error': repr(e)}
         if 'daily' in forecast:
             break
         time.sleep(2)
