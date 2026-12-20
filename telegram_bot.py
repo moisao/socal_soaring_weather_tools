@@ -677,10 +677,17 @@ def _back(text, data):
     return [InlineKeyboardButton(f'\N{LEFTWARDS ARROW} {text}', callback_data=data)]
 
 
+CANCEL_DATA = 'cancel'
+
+
+def _cancel():
+    return InlineKeyboardButton('\N{MULTIPLICATION X} Cancel', callback_data=CANCEL_DATA)
+
+
 def _site_keyboard(sites, command='pf'):
     buttons = [InlineKeyboardButton(site.name, callback_data=f'{command}|site|{site.name}')
                for site in sites]
-    return InlineKeyboardMarkup([buttons[i:i + 2] for i in range(0, len(buttons), 2)])
+    return InlineKeyboardMarkup([buttons[i:i + 2] for i in range(0, len(buttons), 2)] + [[_cancel()]])
 
 
 def _model_keyboard(prefix, first_valid, back):
@@ -691,7 +698,7 @@ def _model_keyboard(prefix, first_valid, back):
     buttons = [InlineKeyboardButton(label, callback_data=f'{prefix}|{model}')
                for model, label in MENU_MODELS
                if model != 'hrrr' or ahead <= point_forecast.SOURCES['hrrr'].max_lead]
-    return InlineKeyboardMarkup([buttons, back])
+    return InlineKeyboardMarkup([buttons, back + [_cancel()]])
 
 
 def _day_label(day, today):
@@ -709,7 +716,7 @@ def _day_keyboard(site, now):
         [InlineKeyboardButton(_day_label(day, now.date()),
                               callback_data=f'pf|day|{site.name}|{day.isoformat()}')
          for day in days],
-        _back('Sites', 'pf|sites'),
+        _back('Sites', 'pf|sites') + [_cancel()],
     ])
 
 
@@ -793,7 +800,7 @@ def _time_keyboard(site, now):
     hours = [button(_hour_label(t), f'{t:%Y-%m-%dT%H}') for t in today]
     rows += [hours[i:i + 4] for i in range(0, len(hours), 4)]
     rows.append([button(f'Tmrw {_hour_label(t)}', f'{t:%Y-%m-%dT%H}') for t in tomorrow])
-    rows.append(_back('Sites', 'site|sites'))
+    rows.append(_back('Sites', 'site|sites') + [_cancel()])
     return InlineKeyboardMarkup(rows)
 
 
@@ -850,7 +857,7 @@ async def site_menu_render(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 def _station_keyboard():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton(f'{station} \N{EM DASH} {where}', callback_data=f'snd|stn|{station}')]
-        for station, where in SOUNDING_STATIONS.items()])
+        for station, where in SOUNDING_STATIONS.items()] + [[_cancel()]])
 
 
 def _launch_keyboard(station):
@@ -867,7 +874,7 @@ def _launch_keyboard(station):
         [InlineKeyboardButton(f'Latest: {label(latest)}', callback_data=f'snd|run|{station}|latest')],
         [InlineKeyboardButton(label(launch), callback_data=f'snd|run|{station}|{launch:%Y%m%d%H}')
          for launch in launches],
-        _back('Stations', 'snd|stns'),
+        _back('Stations', 'snd|stns') + [_cancel()],
     ])
 
 
@@ -903,6 +910,14 @@ async def sounding_menu_render(update: Update, context: ContextTypes.DEFAULT_TYP
                           day=metrics.day_label(when.astimezone(LOCAL_TZ), datetime.now(LOCAL_TZ).date()))
     await query.answer()
     await _render_and_reply(update, argv, timeout=120, label=station, menu=query.message)
+
+
+async def cancel_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """The Cancel button on any menu: the menu becomes a plain
+    'Cancelled.', its buttons gone."""
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text('Cancelled.')
 
 
 @metrics.tracked('sites')
@@ -1117,6 +1132,7 @@ def main() -> None:
     app.add_handler(CommandHandler('site', site))
     app.add_handler(CommandHandler(['pf', 'pointforecast'], pointforecast))
     app.add_handler(CommandHandler('sites', list_sites))
+    app.add_handler(CallbackQueryHandler(cancel_menu, pattern=f'^{CANCEL_DATA}$'))
     app.add_handler(CallbackQueryHandler(pf_menu, pattern=r'^pf\|'))
     app.add_handler(CallbackQueryHandler(site_menu, pattern=r'^site\|'))
     app.add_handler(CallbackQueryHandler(sounding_menu, pattern=r'^snd\|'))
